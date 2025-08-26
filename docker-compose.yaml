@@ -1,0 +1,83 @@
+services:
+  mssql-source:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql-source
+    user: "0:0"
+    networks:
+      - ag-network
+    environment:
+      - MSSQL_AGENT_ENABLED=true
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=TempSA_Password123!
+      - MSSQL_PID=Evaluation
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_source_data:/var/opt/mssql/data
+      - mssql_source_log:/var/opt/mssql/log
+      - mssql_source_secrets:/var/opt/mssql/secrets
+      - ./init-db-sql:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+    command: >
+      bash -c "
+      /opt/mssql/bin/sqlservr &
+      sleep 30 &&
+      chmod +x /docker-entrypoint-initdb.d/init.sh &&
+      /docker-entrypoint-initdb.d/init.sh &
+      wait
+      "
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P TempSA_Password123! -C -Q 'SELECT 1'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  mssql-replica:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql-replica
+    user: "0:0"
+    networks:
+      - ag-network
+    environment:
+      - MSSQL_AGENT_ENABLED=true
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=TempSA_Password123!
+      - MSSQL_PID=Evaluation
+    ports:
+      - "1434:1433"
+    volumes:
+      - mssql_replica_data:/var/opt/mssql/data
+      - mssql_replica_log:/var/opt/mssql/log
+      - mssql_replica_secrets:/var/opt/mssql/secrets
+      - ./init-db-sql:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+    depends_on:
+      mssql-source:
+        condition: service_healthy
+    command: >
+      bash -c "
+      /opt/mssql/bin/sqlservr &
+      sleep 30 &&
+      chmod +x /docker-entrypoint-initdb.d/init-replica.sh &&
+      /docker-entrypoint-initdb.d/init-replica.sh &
+      wait
+      "
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P TempSA_Password123! -C -Q 'SELECT 1'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  mssql_source_data:
+  mssql_source_log:
+  mssql_source_secrets:
+  mssql_replica_data:
+  mssql_replica_log:
+  mssql_replica_secrets:
+
+networks:
+  ag-network:
+    driver: bridge
